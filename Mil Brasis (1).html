@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mil Brasis</title>
+<meta name="claude:search" content="Jogo de governar um micropaís num mapa do Brasil dividido em 40 países, com guerras animadas e conquista de partes ou países inteiros. A pessoa escolhe um território, escreve ou toca em decisões e uma IA simula as consequências e as ações dos vizinhos. Jogo de estratégia e geopolítica para celular.">
+<style>
+:root{--bg:#f2f5ee;--card:#fff;--tx:#17231b;--mut:#5d6b60;--ac:#0f7a46;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0e1511;--card:#19241d;--tx:#e8f1ea;--mut:#9aab9f;--ac:#2fbf74}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0e1511;--card:#19241d;--tx:#e8f1ea;--mut:#9aab9f;--ac:#2fbf74}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,sans-serif}
+main{max-width:520px;margin:auto;padding:12px}
+h1{font-size:22px;margin:0 0 8px}
+canvas{width:100%;height:48vh;background:var(--card);border-radius:14px;touch-action:none;display:block}
+.jogando canvas{height:28vh}
+button,input,textarea,select{font:inherit;border-radius:10px;border:1px solid var(--mut);background:var(--card);color:var(--tx);padding:10px}
+button.p{background:var(--ac);border-color:var(--ac);color:#fff;font-weight:700}
+button:disabled{opacity:.5}
+.row{display:flex;gap:6px;margin:8px 0}.row>*{flex:1;min-width:0}
+.card{background:var(--card);border-radius:12px;padding:10px;margin:8px 0;white-space:pre-wrap}
+#stats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
+#stats div{background:var(--card);border-radius:8px;padding:6px;font-size:12px;color:var(--mut)}
+#stats b{display:block;font-size:15px;color:var(--tx)}
+textarea,input{width:100%}
+#ops button{display:block;width:100%;text-align:left;margin:6px 0}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>🌎 Mil Brasis</h1>
+<canvas id="map"></canvas>
+<div class="row"><button id="menos">➖</button><button id="mais">➕</button><button id="sorte">🎲 Sortear</button><button id="novo">↺ Novo jogo</button></div>
+<input id="key" type="password" placeholder="Cole sua API key da Anthropic (sk-ant-...)" hidden>
+<div id="info" class="card">São 40 países. Toque em um; use ➕ para ver os nomes.</div>
+<select id="modo" aria-label="Modo" style="width:100%;margin:8px 0" hidden><option value="normal">🙂 Modo normal</option><option value="desafio">🔥 Modo desafio: menor país, quase sem dinheiro e vizinhos hostis</option></select>
+<button id="gov" class="p" style="width:100%" hidden>👑 Governar este país</button>
+<section id="jogo" hidden>
+<div id="stats"></div>
+<div id="log" class="card" hidden></div>
+<div class="row"><select id="alvo" aria-label="Alvo"></select><select id="quanto" aria-label="Quanto conquistar"><option value="25">25%</option><option value="50">50%</option><option value="75">75%</option><option value="100">Tudo</option></select><button id="atacar">⚔️ Atacar</button></div>
+<div id="ops"></div>
+<textarea id="txt" rows="3" placeholder="O que você quer fazer? Ex.: construir escolas, invadir o vizinho, criar uma moeda…"></textarea>
+<div class="row"><button id="agir" class="p">Decretar</button><button id="passar">⏩ Só passar o mês</button></div>
+<div id="viz" class="card"></div>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id),W=425,H=436,SAVE='milbrasis40',D=[1,-1,W,-W];
+const BR=[-60.2,5.2,-60,2,-56.5,1.9,-54,2.2,-51.6,4.4,-50,1.8,-50,0,-46,-1,-41.5,-2.9,-37,-4.9,-35.2,-5.5,-34.8,-7.2,-37,-11,-39,-13.5,-39,-17.5,-41,-22,-44.5,-23.1,-48.5,-26,-48.8,-28.5,-53.4,-33.7,-53.5,-32.5,-57.6,-30.2,-54,-27.5,-54.6,-25.6,-55.7,-22.4,-57.9,-22.1,-57.5,-18,-60.2,-16.3,-60.5,-13.8,-65.3,-11,-70.6,-11,-70.6,-9.5,-72.3,-10,-73.9,-7.4,-70,-4.3,-69.4,-1.1,-69.8,1.7,-67,1.2,-64,2,-64.6,4.1,-61,4.5];
+const NOMES='Boto,Araras,Jaguar,Jacaré,Tuiuiú,Urutau,Quati,Pitanga,Uirapuru,Tucano,Onça,Sucuri,Ipê,Caju,Açaí,Arara Azul,Capivara,Tatu,Guaraná,Cristal,Aurora,Jatobá,Lobo-Guará,Mandacaru,Coral,Buriti,Tamanduá,Peroba,Safira,Jabuti,Maré,Cacau,Angico,Gavião,Esmeralda,Seriema,Sabiá,Jangada,Veredas,Farol'.split(',');
+const off=document.createElement('canvas');off.width=W;off.height=H;
+const o=off.getContext('2d',{willReadFrequently:true});
+o.beginPath();for(let i=0;i<BR.length;i+=2)o.lineTo((BR[i]+74)*10.8,(5.3-BR[i+1])*11.1);o.fill();
+const img=o.getImageData(0,0,W,H),reg=new Int8Array(W*H).fill(-1),px=NOMES.map(()=>[]),adj=NOMES.map(()=>new Set),terra=[];
+for(let k=0;k<W*H;k++){if(img.data[k*4+3]<128){img.data[k*4+3]=0;continue}const x=k%W,y=k/W|0;terra.push([k,x+6*Math.sin(y/9)+3*Math.sin(y/4),y+6*Math.sin(x/11)+3*Math.sin(x/4)])}
+const perto=(x,y,s)=>{let m=1e9,j=0;for(let i=0;i<s.length;i++){const d=(x-s[i][0])**2+(y-s[i][1])**2;if(d<m){m=d;j=i}}return[j,m]};
+const sem=[[200,200]];
+while(sem.length<40){let m=0,b;for(let n=0;n<terra.length;n+=17){const[,x,y]=terra[n],d=perto(x,y,sem)[1];if(d>m){m=d;b=[x,y]}}sem.push(b)}
+for(let it=0;it<5;it++){const s=sem.map(()=>[0,0,0]);for(const[,x,y]of terra){const j=perto(x,y,sem)[0];s[j][0]+=x;s[j][1]+=y;s[j][2]++}s.forEach((a,i)=>{if(a[2])sem[i]=[a[0]/a[2],a[1]/a[2]]})}
+for(const[k,x,y]of terra){reg[k]=perto(x,y,sem)[0];px[reg[k]].push(k)}
+// nome, -, -, bioma, recurso, governo, perfil, cor, povo (milhões)
+const P=NOMES.map((n,i)=>{const[x,y]=sem[i];return[n,0,0,y<170&&x<300?'Amazônia':x>300&&y<230?'Caatinga e litoral':y>340?'Pampa e araucárias':x<230?'Pantanal e Cerrado':'Cerrado e Mata Atlântica',['ouro','água doce','soja','gado','petróleo','ferro','turismo','nióbio'][i%8],['república','monarquia','ditadura','cooperativa','tecnocracia'][i%5],['pacífico','agressivo','comerciante','isolado','ambicioso','instável'][i*7%6],[0,120,240].map(a=>(i%3?135:105)+75*Math.cos((i*137.5-a)*Math.PI/180)),1+i*13%12]});
+let dono=reg.slice(),S=null,sel=null,busy=false,ai=null,cent=[],size=[];
+const set=(k,c,f=1)=>img.data.set([c[0]*f,c[1]*f,c[2]*f,255],k*4);
+function paint(){const s=P.map(()=>[0,0,0]);adj.forEach(a=>a.clear());
+for(let k=0;k<W*H;k++){const a=dono[k];if(a<0)continue;s[a][0]+=k%W;s[a][1]+=k/W|0;s[a][2]++;let f=1;
+for(const d of D){const b=dono[k+d];if(b!==a){f=.4;if(b>=0)adj[a].add(b)}}set(k,P[a][7],f)}
+size=s.map(x=>x[2]);cent=s.map(x=>x[2]?[x[0]/x[2],x[1]/x[2]]:null);o.putImageData(img,0,0)}
+const cv=$('map'),c=cv.getContext('2d');let v={x:W/2,y:H/2,s:0},cw=0,ch=0;
+const tela=p=>[cw/2+(p[0]-v.x)*v.s,ch/2+(p[1]-v.y)*v.s];
+function texto(t,p,tam=12){c.font=`bold ${tam}px system-ui`;c.textAlign='center';c.lineWidth=3;c.strokeStyle='#000';c.fillStyle='#fff';c.strokeText(t,...p);c.fillText(t,...p)}
+function draw(){const r=cv.getBoundingClientRect(),d=devicePixelRatio||1;cw=r.width;ch=r.height;cv.width=cw*d;cv.height=ch*d;
+if(!v.s)v.s=Math.min(cw/W,ch/H);
+c.setTransform(d,0,0,d,0,0);c.save();c.translate(...tela([0,0]));c.scale(v.s,v.s);c.drawImage(off,0,0);c.restore();
+P.forEach((p,i)=>{const eu=S?S.me===i:sel===i;if(cent[i]&&(eu||v.s>1.8))texto((eu?S?'👑 ':'📍 ':'')+p[0],tela(cent[i]),11)})}
+const fit=()=>{v={x:W/2,y:H/2,s:0};draw()};
+function zoom(f){v.s=Math.max(.5,Math.min(12,v.s*f));draw()}
+function unidade(t,x,y,cor,tam=18){const u=tam/24,h=tam/2;c.fillStyle=`rgb(${cor.map(Math.round)})`;c.strokeStyle='#fff';c.lineWidth=2;c.fillRect(x-h,y-h,tam,tam);c.strokeRect(x-h,y-h,tam,tam);
+if(t==='tanque'){c.fillStyle='#10210f';c.fillRect(x-10*u,y+2*u,20*u,7*u);c.fillStyle='#d8efc4';c.fillRect(x-8*u,y-2*u,16*u,5*u);c.fillRect(x-4*u,y-7*u,8*u,5*u);c.fillRect(x+3*u,y-6*u,8*u,2*u)}
+else{c.font=`${tam*.68}px system-ui`;c.textAlign='center';c.textBaseline='middle';c.fillStyle='#fff';c.fillText(t,x,y+1);c.textBaseline='alphabetic'}}
+function guerra(a,d,pct){
+const sorte=Math.random()*1e6|0,peso=k=>1+((Math.imul((k%W/6|0)+sorte,374761393)^Math.imul((k/W/6|0)+7,668265263))>>>13)%14+(Math.imul(k+sorte,2654435761)>>>30),
+visto=new Set,baldes=[],fila=[],poe=(k,n)=>{visto.add(k);(baldes[n]=baldes[n]||[]).push(k)};
+const borda=[];for(let k=0;k<W*H;k++)if(dono[k]===d&&D.some(s=>dono[k+s]===a)){poe(k,peso(k));borda.push(k)}
+for(let n=0;n<baldes.length;n++)for(const k of baldes[n]||[]){fila.push(k);for(const s of D){const j=k+s;if(dono[j]===d&&!visto.has(j))poe(j,n+peso(j))}}
+if(!fila.length)return;
+if(pct>=100)for(let k=0;k<W*H;k++)if(dono[k]===d&&!visto.has(k))fila.push(k);
+const leva=Math.min(fila.length,Math.round(size[d]*pct/100)),de=cent[a],mira=fila[(leva||fila.length*.15)/2|0],para=[mira%W,mira/W|0];
+const tipos=['🪖','tanque','✈️','🚢'],tropas=[];
+scrollTo({top:0,behavior:'smooth'});fit();navigator.vibrate?.(200);
+{const N=4+Math.ceil(pct/25),minD=(26/v.s)**2,xy=k=>[k%W,k/W|0],m=borda.map(()=>1e9);let b=borda[Math.random()*borda.length|0];
+for(let i=0;i<N&&b!==undefined;i++){const[bx,by]=xy(b);tropas.push({t:tipos[i%4],k:[bx,by],d:i*.06});let best=-1,bk;
+borda.forEach((k,j)=>{const[x,y]=xy(k);m[j]=Math.min(m[j],(x-bx)**2+(y-by)**2);if(m[j]>best){best=m[j];bk=k}});if(best<minD)break;b=bk}}
+return new Promise(fim=>{const t0=performance.now(),quadro=agora=>{
+const p=Math.max(0,Math.min(1,(agora-t0)/3500)),n=Math.floor(leva?leva*p:fila.length*.15*Math.sin(Math.PI*p));
+fila.forEach((k,i)=>set(k,i>=n?P[d][7]:i>n-250?[255,i%3?120:220,0]:P[a][7]));o.putImageData(img,0,0);draw();
+const A=tela(de),B=tela(para),q=Math.min(1,p*2),M=[A[0]+(B[0]-A[0])*q,A[1]+(B[1]-A[1])*q];
+c.strokeStyle='#fff';c.lineWidth=3;c.setLineDash([8,5]);c.lineDashOffset=-agora/25;c.beginPath();c.moveTo(...A);c.lineTo(...M);c.stroke();c.setLineDash([]);
+{tropas.forEach((u,i)=>{const r=Math.max(0,Math.min(1,p*3-u.d)),U=tela(u.k),ex=U[0]-B[0],ey=U[1]-B[1],el=Math.hypot(ex,ey)||1,rec=(1-r)*22+(r>=1&&p<1?Math.sin(agora/80+i*2)*2.5:0);
+unidade(u.t,U[0]+ex/el*rec,U[1]+ey/el*rec-(u.t==='✈️'?Math.sin(Math.PI*r)*16:0),P[a][7])})}
+texto('⚔️',M,24);
+for(let i=0;i<5&&n;i++){const k=fila[Math.max(0,n-1-Math.random()*250|0)];texto('💥',tela([k%W,k/W|0]),9+Math.random()*12)}
+texto(`${P[a][0]} invade ${P[d][0]}!`,[cw/2,22],16);
+if(p<1)return requestAnimationFrame(quadro);
+for(let i=0;i<leva;i++)dono[fila[i]]=a;paint();draw();
+texto(!leva?'🛡️ Ataque repelido!':size[d]?`🏴 ${pct}% conquistado!`:'🏴 ANEXADO!',[cw/2,ch/2],24);setTimeout(()=>{draw();fim()},1200)};
+requestAnimationFrame(quadro)})}
+const pts=new Map;let moved=0;
+cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);if(!pts.size)moved=0;pts.set(e.pointerId,[e.clientX,e.clientY])};
+cv.onpointermove=e=>{const a=pts.get(e.pointerId);if(!a)return;const b=[e.clientX,e.clientY],outro=[...pts].find(p=>p[0]!==e.pointerId);pts.set(e.pointerId,b);
+moved+=Math.hypot(b[0]-a[0],b[1]-a[1]);
+if(outro){const q=outro[1];moved+=20;zoom(Math.hypot(b[0]-q[0],b[1]-q[1])/(Math.hypot(a[0]-q[0],a[1]-q[1])||1))}
+else{v.x-=(b[0]-a[0])/v.s;v.y-=(b[1]-a[1])/v.s;draw()}};
+cv.onpointercancel=e=>pts.delete(e.pointerId);
+cv.onpointerup=e=>{pts.delete(e.pointerId);if(moved>8||S)return;const r=cv.getBoundingClientRect();
+const x=Math.floor(v.x+(e.clientX-r.left-r.width/2)/v.s),y=Math.floor(v.y+(e.clientY-r.top-r.height/2)/v.s),t=x>=0&&x<W?dono[y*W+x]:-1;
+if(t>=0)escolher(t)};
+function escolher(i){sel=i;const p=P[i];$('info').textContent=`🏳️ ${p[0]}\n👥 ${p[8]} milhões · 🌿 ${p[3]}\n⛏️ ${p[4]} · 🏛️ ${p[5]}\n⚔️ Faz fronteira com: ${[...adj[i]].map(j=>P[j][0]).join(', ')}`;$('gov').hidden=false;$('modo').hidden=false;draw()}
+$('mais').onclick=()=>zoom(1.6);$('menos').onclick=()=>zoom(1/1.6);
+$('sorte').onclick=()=>{if(!S)escolher(Math.random()*40|0)};
+$('modo').onchange=()=>{if(S||$('modo').value!=='desafio')return;let m=-1;size.forEach((s,i)=>{if(s&&(m<0||s<size[m]))m=i});if(m>=0)escolher(m)};
+let confirma=0;
+$('novo').onclick=e=>{if(busy)return;if(S&&Date.now()-confirma>3000){confirma=Date.now();e.target.textContent='Apagar?';return}try{localStorage.removeItem(SAVE)}catch{}S=null;sel=null;dono=reg.slice();document.body.className='';$('jogo').hidden=true;$('gov').hidden=true;$('modo').hidden=true;$('modo').value='normal';e.target.textContent='↺ Novo jogo';$('log').hidden=true;$('info').textContent='Toque em um país.';paint();fit()};
+$('gov').onclick=()=>{const dz=$('modo').value==='desafio',p=P[sel],viz=P[[...adj[sel]][0]][0];S={me:sel,mes:1,povo:p[8]*1e6,modo:dz?'desafio':'normal',dinheiro:dz?300:2000,st:dz?{felicidade:45,economia:25,exercito:8,saude:30,educacao:30,ambiente:60,ordem:40}:{felicidade:60,economia:45,exercito:35,saude:50,educacao:45,ambiente:70,ordem:60},outros:P.map((q,id)=>({id,nome:q[0],perfil:q[6],relacao:dz&&adj[sel].has(id)?30:50,exercito:dz&&adj[sel].has(id)?50+id*17%40:30+id*17%40,ultima:''})),hist:[],ops:[`Propor aliança com ${viz}`,'Fortalecer o exército','Construir escolas e hospitais']};render();fit()};
+const din=m=>{const f=n=>(+n.toFixed(1)).toLocaleString('pt-BR');return m<1?f(m*1000)+' mil':m===1?'1 milhão':m<1000?f(m)+' milhões':m===1000?'1 bilhão':f(m/1000)+' bilhões'};
+function card(t){$('log').textContent=t;$('log').hidden=false}
+function render(){document.body.className='jogando';$('jogo').hidden=false;$('gov').hidden=true;$('modo').hidden=true;
+$('info').textContent=`👑 ${P[S.me][0]} · mês ${S.mes}${S.modo==='desafio'?' · 🔥 desafio':''} · ${(size[S.me]/terra.length*100).toFixed(1)}% do Brasil`;
+$('stats').textContent='';
+for(const[k,val]of Object.entries({'👥 povo':S.povo,'💰 dinheiro':din(S.dinheiro),...S.st})){const d=document.createElement('div'),b=document.createElement('b');d.textContent=k;b.textContent=val.toLocaleString('pt-BR');d.append(b);$('stats').append(d)}
+const viz=adj[S.me],antes=$('alvo').value;
+$('alvo').textContent='';viz.forEach(i=>$('alvo').add(new Option(P[i][0],i)));if(viz.has(+antes))$('alvo').value=antes;
+$('viz').textContent=`Vizinhos (restam ${size.filter(Boolean).length} países):\n`+S.outros.filter(n=>viz.has(n.id)).map(n=>`▫️ ${n.nome} (${n.perfil}, relação ${n.relacao}) ${n.ultima}`).join('\n');
+$('ops').textContent='';S.ops.forEach(t=>{const b=document.createElement('button');b.textContent='👉 '+t;b.disabled=busy;b.onclick=()=>turno(t);$('ops').append(b)});
+$('agir').disabled=$('passar').disabled=$('atacar').disabled=busy}
+async function perguntar(prompt){
+if(window.claude){ai=ai||await claude.use('sample');if(!ai)throw Error('a IA não está disponível nesta visualização');return ai.json(prompt,{cache:false})}
+const key=$('key').value.trim();if(!key)throw Error('cole sua API key');try{localStorage.setItem('milbrasiskey',key)}catch{}
+const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:4000,messages:[{role:'user',content:prompt}]})});
+const j=await r.json();if(!r.ok)throw Error(j.error?.message||r.status);
+const t=j.content.map(b=>b.text||'').join('');return JSON.parse(t.slice(t.indexOf('{'),t.lastIndexOf('}')+1))}
+async function turno(acao,teto){if(busy)return;busy=true;render();$('agir').textContent='Simulando…';card('⏳ Simulando o mês…');const jogo=S;
+try{const r=await perguntar(`Simulador de um jogo de estratégia com 40 países fictícios no território do Brasil. Simule UM mês com consequências realistas. Ações impossíveis ou caras demais fracassam. Cada outro país decide sozinho conforme o perfil: negocia, se alia ou ataca. Guerra só contra vizinho. Uma guerra pode conquistar só uma parte: "porcentagem" é quanto do território do atacado foi tomado (0 = repelido, 100 = anexado; o comum é 10 a 60), conforme exército, dinheiro e aliados. Se o jogador pedir uma porcentagem, não passe dela. No máximo 3 guerras por mês. Em "outros", liste só até 6 países que agiram. Conteúdo adequado para adolescentes. No modo "desafio", seja bem mais difícil: vizinhos hostis atacam o jogador com frequência, crises e eventos negativos são comuns e vencer exige planejamento.
+Países vivos: ${JSON.stringify(P.map((p,id)=>({id,nome:p[0],tamanho:size[id],vizinhos:[...adj[id]]})).filter(p=>p.tamanho))}
+Jogador: país id ${jogo.me}. Estado: ${JSON.stringify({modo:jogo.modo,mes:jogo.mes,povo:jogo.povo,dinheiroMilhoes:jogo.dinheiro,indices0a100:jogo.st,outros:jogo.outros.filter(n=>adj[jogo.me].has(n.id)),historico:jogo.hist.slice(-5)})}
+Ação do jogador: ${JSON.stringify(acao)}
+Responda SOMENTE JSON: {"narrativa":"até 80 palavras","povo":n,"dinheiro":n,"indices":{mesmas chaves, novos valores},"outros":[{"id":n,"ultima":"ação curta","relacao":0-100,"exercito":0-100}],"guerras":[{"atacante":id,"alvo":id do país atacado,"porcentagem":0-100}],"opcoes":["3 ou 4 ações curtas"]}`);
+if(S!==jogo)return;
+const num=(x,a)=>Number.isFinite(+x)?Math.max(0,Math.round(+x)):a;
+for(const g of(r.guerras||[]).slice(0,3)){const a=+g.atacante,d=+g.alvo;let pct=Math.min(100,num(g.porcentagem,0));if(a===S.me&&teto)pct=Math.min(pct,teto);if(adj[a]?.has(d))await guerra(a,d,pct)}
+S.povo=num(r.povo,S.povo);S.dinheiro=num(r.dinheiro,S.dinheiro);
+for(const k in S.st)S.st[k]=Math.min(100,num(r.indices?.[k],S.st[k]));
+(r.outros||[]).forEach(x=>{const n=S.outros[+x.id];if(!n)return;n.ultima=String(x.ultima||'');n.relacao=num(x.relacao,n.relacao);n.exercito=num(x.exercito,n.exercito)});
+S.ops=(r.opcoes||[]).slice(0,4).map(String);let txt=`Mês ${S.mes}: ${acao}\n\n${r.narrativa}`;S.hist=[...S.hist,txt].slice(-5);S.mes++;$('txt').value='';
+if(!size[S.me]||!S.st.felicidade){txt+='\n\n💥 Seu governo caiu! Toque em “Novo jogo”.';S.ops=[]}
+else if(size[S.me]===terra.length){txt+='\n\n🏆 Você unificou o Brasil!';S.ops=[]}
+card(txt);S.mapa=[];for(let i=0,j=0;i<dono.length;i=j){while(j<dono.length&&dono[j]===dono[i])j++;S.mapa.push(dono[i],j-i)}
+try{localStorage.setItem(SAVE,JSON.stringify(S))}catch{}
+}catch(e){card('⚠️ Não deu certo: '+(e.message||e.code)+'. Tente de novo.')}
+finally{busy=false;$('agir').textContent='Decretar';if(S){render();draw()}}}
+$('agir').onclick=()=>{const t=$('txt').value.trim();if(t)turno(t)};
+$('atacar').onclick=()=>{const i=$('alvo').value,q=+$('quanto').value;if(i!=='')turno(`Atacar ${P[i][0]} (id ${i}) para conquistar ${q}% do território dele`,q)};
+$('passar').onclick=()=>turno('Não fazer nada, só observar o mês passar');
+if(!window.claude){$('key').hidden=false;try{$('key').value=localStorage.getItem('milbrasiskey')||''}catch{}}
+try{S=JSON.parse(localStorage.getItem(SAVE))}catch{}
+if(S?.owner){for(const[k]of terra)dono[k]=S.owner[reg[k]];delete S.owner}
+if(S?.mapa){let k=0;for(let i=0;i<S.mapa.length;i+=2)dono.fill(S.mapa[i],k,k+=S.mapa[i+1])}
+paint();if(S){render();if(S.hist.length)card(S.hist.at(-1))}
+draw();
+addEventListener('resize',draw);
+</script>
+</body>
+</html>
